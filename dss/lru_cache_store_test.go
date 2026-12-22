@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/rcnd-labs/rcnd-common/dss"
+	"github.com/rcnd-labs/rcnd-go/dss"
 )
 
 func TestLRUCacheStore_PutGet(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rcnd-labs/rcnd-common/clocks"
+	"github.com/rcnd-labs/rcnd-go/clocks"
 )
 
 func TestSystemClock(t *testing.T) {

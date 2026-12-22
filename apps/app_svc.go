@@ -13,9 +13,9 @@ import (
 
 	"github.com/spf13/pflag"
 
-	"github.com/rcnd-labs/rcnd-common/ctxs"
-	"github.com/rcnd-labs/rcnd-common/logs"
-	"github.com/rcnd-labs/rcnd-common/utils"
+	"github.com/rcnd-labs/rcnd-go/ctxs"
+	"github.com/rcnd-labs/rcnd-go/logs"
+	"github.com/rcnd-labs/rcnd-go/utils"
 )
 
 // PrepareHandler : 설정 로딩 뒤 실행하는 초기화 핸들러. ctx 는 루트 컨텍스트이다.

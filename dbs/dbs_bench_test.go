@@ -6,10 +6,10 @@ import (
 
 	"context"
 	"database/sql"
-	"github.com/rcnd-labs/rcnd-common/logs"
+	"github.com/rcnd-labs/rcnd-go/logs"
 	"testing"
 
-	"github.com/rcnd-labs/rcnd-common/dbs"
+	"github.com/rcnd-labs/rcnd-go/dbs"
 )
 
 // database/sql 직접 사용 대비 쿼리 처리 시간. 같은 쿼리를 sqlite 메모리 DB 에서 실행하므로

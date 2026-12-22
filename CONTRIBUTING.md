@@ -1,6 +1,6 @@
 # 기여 안내
 
-`rcnd-common`에 코드를 올리거나 고치는 사람을 위한 안내이다. 라이브러리를 가져다 쓰는 방법은 [README](README.md)를 본다.
+`rcnd-go`에 코드를 올리거나 고치는 사람을 위한 안내이다. 라이브러리를 가져다 쓰는 방법은 [README](README.md)를 본다.
 
 ## 코드를 올릴 때의 기준
 
@@ -50,13 +50,13 @@ GOWORK=off go fix -diff ./...             # 현대화 제안 확인
 
 ```bash
 mkdir workspace && cd workspace
-git clone https://github.com/rcnd-labs/rcnd-common.git
+git clone https://github.com/rcnd-labs/rcnd-go.git
 git clone https://github.com/rcnd-labs/<your-service>.git
-go work init ./rcnd-common ./<your-service>
+go work init ./rcnd-go ./<your-service>
 ```
 
 - `go.work`는 개인 개발 환경 설정이므로 서비스 저장소에 커밋하지 않는다.
-- workspace를 쓰지 않으려면 서비스 `go.mod`에 `replace github.com/rcnd-labs/rcnd-common => ../rcnd-common`을 둘 수도 있다. 이 줄은 커밋하지 않거나 배포 전에 지운다.
+- workspace를 쓰지 않으려면 서비스 `go.mod`에 `replace github.com/rcnd-labs/rcnd-go => ../rcnd-go`을 둘 수도 있다. 이 줄은 커밋하지 않거나 배포 전에 지운다.
 - workspace 밖(CI 등)에서는 `go.mod`의 `require`에 적은 공개 버전으로 빌드된다.
 
 ## 참고

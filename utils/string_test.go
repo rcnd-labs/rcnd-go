@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rcnd-labs/rcnd-common/utils"
+	"github.com/rcnd-labs/rcnd-go/utils"
 )
 
 func TestString_Default(t *testing.T) {

@@ -8,5 +8,5 @@
 // Wails 를 쓰는 앱은 Wails 의 종료 훅을 CanClose(종료해도 되는가)와 Shutdown(종료 확정, Finalizer 실행)에 연결한다.
 // iOS 에서는 프로세스 인자를 통제하지 못하므로 WithArgs(nil) 로 인자를 파싱하지 않게 하고,
 // 로그 경로(LogBasePath)를 앱 샌드박스 경로로 바꾸며, OnShutdown 이 호출되지 않으므로 ApplicationWillTerminate 에도 Shutdown 을 연결한다.
-// 연결 방법과 예제는 https://github.com/rcnd-labs/rcnd-common/blob/main/docs/wails.md 를 본다.
+// 연결 방법과 예제는 https://github.com/rcnd-labs/rcnd-go/blob/main/docs/wails.md 를 본다.
 package apps
