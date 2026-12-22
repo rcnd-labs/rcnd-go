@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rcnd-labs/rcnd-common/apps"
+	"github.com/rcnd-labs/rcnd-go/apps"
 )
 
 func buildWailsScenario(name string, opts []apps.AppOption, runner apps.RunHandler) ([]apps.AppOption, apps.RunHandler, bool) {

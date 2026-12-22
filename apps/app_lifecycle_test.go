@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rcnd-labs/rcnd-common/apps"
-	"github.com/rcnd-labs/rcnd-common/ctxs"
+	"github.com/rcnd-labs/rcnd-go/apps"
+	"github.com/rcnd-labs/rcnd-go/ctxs"
 )
 
 // savedRoot : Prepare 에서 받은 루트 컨텍스트 (Finalizer 시나리오에서 취소 여부를 확인한다)

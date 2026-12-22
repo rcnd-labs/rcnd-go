@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/rcnd-labs/rcnd-common/ctxs"
-	"github.com/rcnd-labs/rcnd-common/dbs"
+	"github.com/rcnd-labs/rcnd-go/ctxs"
+	"github.com/rcnd-labs/rcnd-go/dbs"
 
 	_ "modernc.org/sqlite" // 예제 전용 드라이버. 라이브러리 코드는 드라이버를 import 하지 않는다.
 )

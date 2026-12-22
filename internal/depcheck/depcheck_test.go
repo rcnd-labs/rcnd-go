@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-const modulePath = "github.com/rcnd-labs/rcnd-common"
+const modulePath = "github.com/rcnd-labs/rcnd-go"
 
 // allowed 는 패키지별로 import 할 수 있는 common 내부 패키지이다. (CONTRIBUTING.md 의 "패키지 의존 규칙"과 같아야 한다)
 var allowed = map[string][]string{

@@ -1,4 +1,4 @@
-// Command hello 는 rcnd-common 의 apps, ctxs, logs 를 함께 쓰는 가장 작은 예제이다.
+// Command hello 는 rcnd-go 의 apps, ctxs, logs 를 함께 쓰는 가장 작은 예제이다.
 //
 // 실행:
 //
@@ -13,9 +13,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/rcnd-labs/rcnd-common/apps"
-	"github.com/rcnd-labs/rcnd-common/ctxs"
-	"github.com/rcnd-labs/rcnd-common/logs"
+	"github.com/rcnd-labs/rcnd-go/apps"
+	"github.com/rcnd-labs/rcnd-go/ctxs"
+	"github.com/rcnd-labs/rcnd-go/logs"
 )
 
 func main() {

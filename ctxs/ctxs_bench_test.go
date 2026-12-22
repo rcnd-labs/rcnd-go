@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rcnd-labs/rcnd-common/ctxs"
+	"github.com/rcnd-labs/rcnd-go/ctxs"
 )
 
 // Child 생성 (표준 context 직접 사용과 비교)

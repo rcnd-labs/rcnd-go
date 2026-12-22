@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rcnd-labs/rcnd-common/utils"
+	"github.com/rcnd-labs/rcnd-go/utils"
 )
 
 func TestDate(t *testing.T) {

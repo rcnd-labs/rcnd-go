@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rcnd-labs/rcnd-common/ctxs"
+	"github.com/rcnd-labs/rcnd-go/ctxs"
 )
 
 // stdKey 는 표준 context.WithValue 로 값을 넣는 테스트용 키이다.

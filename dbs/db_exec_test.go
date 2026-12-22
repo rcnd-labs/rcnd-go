@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rcnd-labs/rcnd-common/ctxs"
-	"github.com/rcnd-labs/rcnd-common/dbs"
-	"github.com/rcnd-labs/rcnd-common/logs"
+	"github.com/rcnd-labs/rcnd-go/ctxs"
+	"github.com/rcnd-labs/rcnd-go/dbs"
+	"github.com/rcnd-labs/rcnd-go/logs"
 )
 
 type user struct {

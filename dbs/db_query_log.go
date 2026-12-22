@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rcnd-labs/rcnd-common/logs"
+	"github.com/rcnd-labs/rcnd-go/logs"
 )
 
 // 로거 선택 : WithLogger 로 지정한 로거가 있으면 그 로거, 없으면 logs.Default() (없으면 아무것도 하지 않는다)

@@ -1,4 +1,4 @@
-# rcnd-common
+# rcnd-go
 
 여러 Go 기반의 프로젝트가 참조하는 라이브러리이다. 앱의 라이프사이클, RequestID 기반의 컨텍스트 관리, 공통 로깅, 간편한 DB 사용, 공통 데이터 구조와 유틸리티를 하나의 모듈로 제공하여, 개발 편의 및 구조의 공통화를 목적으로 한다.
 
@@ -26,10 +26,10 @@
 
 ## 설치
 
-모듈 경로는 `github.com/rcnd-labs/rcnd-common`이다.
+모듈 경로는 `github.com/rcnd-labs/rcnd-go`이다.
 
 ```bash
-go get github.com/rcnd-labs/rcnd-common@v0.9.0
+go get github.com/rcnd-labs/rcnd-go@v0.9.0
 ```
 
 현재 `v0.9`대이다. 1.0 이전에는 API가 바뀔 수 있으므로 `@latest` 대신 버전을 고정해서 쓰고, 올릴 때는 변경 내용을 확인한다.
@@ -38,9 +38,9 @@ go get github.com/rcnd-labs/rcnd-common@v0.9.0
 
 ```go
 import (
-	"github.com/rcnd-labs/rcnd-common/apps"
-	"github.com/rcnd-labs/rcnd-common/ctxs"
-	"github.com/rcnd-labs/rcnd-common/logs"
+	"github.com/rcnd-labs/rcnd-go/apps"
+	"github.com/rcnd-labs/rcnd-go/ctxs"
+	"github.com/rcnd-labs/rcnd-go/logs"
 )
 ```
 
