@@ -364,7 +364,8 @@ func assign(dst reflect.Value, src any) error {
 		if dst.Type().Elem().Kind() == reflect.Uint8 {
 			switch x := src.(type) {
 			case []byte:
-				dst.SetBytes(append([]byte(nil), x...))
+				// *any 로 Scan 한 []byte 는 database/sql 이 이미 복사한 값이라 드라이버 버퍼와 공유하지 않는다. 다시 복사하지 않는다.
+				dst.SetBytes(x)
 			case string:
 				dst.SetBytes([]byte(x))
 			default:

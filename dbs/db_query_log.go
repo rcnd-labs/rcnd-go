@@ -63,6 +63,9 @@ func (d *DB) logQuery(ctx context.Context, q queryInfo) {
 	case d.slow > 0 && q.elapsed >= d.slow:
 		level, msg = slog.LevelWarn, "slow query suspected"
 	}
+	if level == slog.LevelDebug && d.quietOK {
+		return
+	}
 	if !d.enabled(level) {
 		return
 	}
