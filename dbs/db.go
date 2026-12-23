@@ -29,7 +29,9 @@ type DB struct {
 	slow           time.Duration
 	logParams      bool
 	ignoreUnmapped bool
+	quietOK        bool // true 이면 정상 실행한 쿼리의 Debug 로그를 남기지 않는다
 	parsed         *dss.LRUCacheStore[*parsedQuery]
+	stmts          *stmtCache // nil 이면 준비한 쿼리를 쓰지 않는다
 }
 
 // settings : 옵션과 설정이 함께 만드는 값. 옵션은 Config 의 값보다 우선한다.
@@ -45,6 +47,8 @@ type settings struct {
 	logParams        bool
 	logParamsSet     bool
 	ignoreUnmapped   bool
+	quietOK          bool
+	stmtCache        int
 }
 
 // DBOption : Open, New 의 옵션
@@ -80,6 +84,24 @@ func WithLogParams(on bool) DBOption {
 // WithIgnoreUnmapped : 결과에 있는데 매핑할 필드가 없는 컬럼을 오류로 보지 않는다.
 func WithIgnoreUnmapped(on bool) DBOption {
 	return func(s *settings) { s.ignoreUnmapped = on }
+}
+
+// WithQueryDebugLog : 정상 실행한 쿼리의 Debug 로그("db query")를 남길지 정한다. (기본 true)
+// false 로 하면 정상 실행 로그만 끄고, 실패(Error)와 느린 쿼리(Warn)는 그대로 남긴다.
+// 느린 쿼리 표시도 끄려면 WithSlowQuery(0) 을 함께 쓴다.
+func WithQueryDebugLog(on bool) DBOption {
+	return func(s *settings) { s.quietOK = !on }
+}
+
+// WithStmtCache : 준비한 쿼리(*sql.Stmt)를 SQL 문자열별로 최대 n 개까지 보관해 다시 쓴다. (기본 꺼짐, n <= 0 이면 끔)
+// 같은 쿼리를 되풀이해서 실행할 때 매번 준비하는 비용을 줄인다.
+//   - Select, SelectOne, Insert, Update, Delete 에만 쓴다. Exec 는 쓰지 않는다. 한 문장만 담아야 한다.
+//   - 쿼리마다 SQL 문자열이 달라지는(조건에 따라 달라지는 목록 쿼리 등) 경우에도 개수 상한을 넘으면 가장 오래 쓰지 않은 것부터 닫는다.
+//   - RunTx 안에서는 캐시에 있는 쿼리만 트랜잭션의 연결에 맞춰 쓴다. 캐시에 없는 쿼리는 준비하지 않고 바로 실행한다.
+//     (트랜잭션 중에 DB 에 새로 준비하면 연결이 모자랄 때 교착이 나기 때문이다) 그래서 트랜잭션 밖에서 한 번 실행한 뒤부터 효과가 있다.
+//   - DB.Close 가 보관한 쿼리를 정리한다. Config 에는 없고 옵션으로만 지정한다.
+func WithStmtCache(n int) DBOption {
+	return func(s *settings) { s.stmtCache = n }
 }
 
 // Open : 설정으로 연결을 만들고 풀을 설정한다. sql.Open 과 같이 연결을 바로 만들지 않으므로
@@ -123,15 +145,20 @@ func New(sqlDB *sql.DB, opts ...DBOption) *DB {
 }
 
 func newDB(sqlDB *sql.DB, s *settings) *DB {
-	return &DB{
+	d := &DB{
 		sql:            sqlDB,
 		style:          s.style,
 		logger:         s.logger,
 		slow:           s.slow,
 		logParams:      s.logParams,
 		ignoreUnmapped: s.ignoreUnmapped,
+		quietOK:        s.quietOK,
 		parsed:         dss.NewLRUCacheStore[*parsedQuery](parseCacheSize),
 	}
+	if s.stmtCache > 0 {
+		d.stmts = newStmtCache(s.stmtCache)
+	}
+	return d
 }
 
 // Ping : 연결을 확인한다.
@@ -152,7 +179,10 @@ func (d *DB) LogStats(ctx context.Context) {
 		"wait_count", st.WaitCount, "wait_ms", st.WaitDuration.Milliseconds())
 }
 
-// Close : 연결을 닫는다.
+// Close : 보관한 준비한 쿼리를 정리하고 연결을 닫는다.
 func (d *DB) Close() error {
+	if d.stmts != nil {
+		d.stmts.close()
+	}
 	return d.sql.Close()
 }

@@ -166,3 +166,42 @@ func BenchmarkUpdate_DbsLoggerDebugOff(b *testing.B) {
 		}
 	}
 }
+
+// 준비한 쿼리 캐시를 켠 경우. BenchmarkSelectOneRow_Dbs 와 비교한다.
+func BenchmarkSelectOneRow_DbsStmtCache(b *testing.B) {
+	_, raw := benchDB(b, 1)
+	db := dbs.New(raw, dbs.WithStmtCache(16))
+	ctx := context.Background()
+	p := map[string]any{"id": 1}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := dbs.SelectOne[benchUser](ctx, db, "SELECT id, name, email, age, score FROM bu WHERE id = :id", p); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+type benchBlob struct {
+	ID   int64
+	Data []byte
+}
+
+// 큰 BLOB 을 읽는 비용(복사 횟수). 크기가 클수록 차이가 크다.
+func BenchmarkSelectOneBlob4K_Dbs(b *testing.B) {
+	raw := openTestDB(b)
+	ctx := context.Background()
+	if _, err := raw.ExecContext(ctx, "CREATE TABLE bb (id INTEGER PRIMARY KEY, data BLOB)"); err != nil {
+		b.Fatal(err)
+	}
+	if _, err := raw.ExecContext(ctx, "INSERT INTO bb (id, data) VALUES (1, zeroblob(4096))"); err != nil {
+		b.Fatal(err)
+	}
+	db := dbs.New(raw)
+	p := map[string]any{"id": 1}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := dbs.SelectOne[benchBlob](ctx, db, "SELECT id, data FROM bb WHERE id = :id", p); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

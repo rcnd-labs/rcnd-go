@@ -24,11 +24,20 @@ type executor interface {
 }
 
 // executorFor : 실행 대상과 트랜잭션 여부. 컨텍스트에 이 DB 의 진행 중인 트랜잭션이 있으면 그것을 쓴다.
-func (d *DB) executorFor(ctx context.Context) (executor, bool) {
-	if st := d.activeTx(ctx); st != nil {
-		return st.tx, true
+// 준비한 쿼리 캐시를 켰고 op 가 한 문장 작업이면 캐시를 거치는 실행 대상을 돌려준다.
+func (d *DB) executorFor(ctx context.Context, op string) (executor, bool) {
+	st := d.activeTx(ctx)
+
+	var base executor = d.sql
+	var tx *sql.Tx
+	if st != nil {
+		base, tx = st.tx, st.tx
 	}
-	return d.sql, false
+
+	if d.stmts != nil && stmtOps[op] {
+		return &stmtExecutor{base: base, db: d.sql, tx: tx, cache: d.stmts}, st != nil
+	}
+	return base, st != nil
 }
 
 // run : 모든 쿼리 실행 함수가 거치는 단일 경로. 바인딩, 실행 대상 선택, 시간 측정, 로깅을 한 번만 하고
@@ -39,7 +48,7 @@ func run(ctx context.Context, d *DB, op, sqlText string, params any,
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	ex, inTx := d.executorFor(ctx)
+	ex, inTx := d.executorFor(ctx, op)
 
 	start := time.Now()
 	var rows int64
