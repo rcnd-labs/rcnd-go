@@ -48,7 +48,7 @@ apps.CreateAndRun("myapp", nil, apps.WithLoggerInitializer(func(c *apps.BaseAppC
 | `log_prefix`    | `--logPrefix`   | `APP_LOG_PREFIX`    | 파일 이름 접두어. 기본값은 앱 이름. 파일은 `<log_base_path>/<접두어>-YYYYMMDD.log` |
 | `verbose`       | `--verbose`     | `APP_VERBOSE`       | `true`이면 Debug, 아니면 Info 레벨                                    |
 
-환경변수가 flag보다 우선한다.
+우선순위는 환경변수 > 지정한 flag > 설정 파일 > 기본값이다. 자세한 내용은 [conf.md](conf.md)를 본다.
 
 ## 콘솔 JSON 출력 (Cloud Run 등)
 

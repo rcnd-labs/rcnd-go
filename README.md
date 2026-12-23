@@ -7,6 +7,7 @@
 - **외부 의존성이 작다**: 표준 라이브러리와 `viper`, `pflag`, `godotenv`만 쓴다. DB 드라이버를 common 이 특정하지 않으므로, 표준 드라이버 형태라면 사용하는 쪽에서 선택할 수 있다.
 - **작은 API**: 기능마다 함수 하나, 표준과 겹치는 일은 표준에 위임한다.
 - **wails 지원**: wails 3 를 기반으로 하는 GUI APP 이나 iOS APP 개발을 지원한다. (wails 에서 iOS 지원은 베타 상태임을 참고) 자세한 내용은 [docs/wails.md](docs/wails.md)를 본다.
+- **설정**: 환경변수 > 지정한 flag > 설정 파일 > 기본값 순으로 합치고, 실행 중에 설정 파일을 다시 읽을 수 있다(`apps.ReloadConf`). 자세한 내용은 [docs/conf.md](docs/conf.md)를 본다.
 
 요구 사항: Go 1.27 이상
 

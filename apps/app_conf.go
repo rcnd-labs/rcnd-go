@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -196,61 +198,112 @@ func (v *appSvc) commandUsage() {
 	fmt.Fprintf(out, "Usage: %s %s [flags]\n\n%s\n\nFlags:\n%s", v.appName, v.activeCmd.name, v.activeCmd.desc, usageFlags("version"))
 }
 
-// initViper : flag, 설정 파일, 환경변수 순으로 viper 설정을 구성 (뒤에 오는 값이 앞의 값을 덮어씀)
-func (v *appSvc) initViper() error {
-	var err error
+// conf : 설정을 담은 viper 인스턴스.
+// 한 번 공개한 인스턴스는 바꾸지 않고(MergeConfig 제외), 다시 읽을 때는 새 인스턴스를 만들어 통째로 교체한다.
+// 그래서 읽는 쪽은 잠금 없이 conf() 로 얻은 인스턴스를 쓰면 된다.
+var (
+	conf     atomic.Pointer[viper.Viper]
+	reloadMu sync.Mutex // ReloadConf 끼리 직렬화
+)
 
-	// bind with flags
-	// flags 항목을 수동으로 viper 에 등록
-	// pflag 에 등록된 flag(공통 + 선택된 서브커맨드)만 대상
-	for _, item := range v.activeFlags() {
-		viper.SetDefault(item.confKey, item.flagDefault)
-		viper.Set(item.confKey, pflag.CommandLine.Lookup(item.flagName).Value.String())
-	}
+func init() {
+	conf.Store(viper.New())
+}
 
-	// if err = viper.BindPFlags(pflag.CommandLine); err != nil {
-	// 	return fmt.Errorf("fail to bind pflags with viper: %w", err)
-	// }
+// cfg : 현재 설정 인스턴스
+func cfg() *viper.Viper {
+	return conf.Load()
+}
+
+// buildViper : 설정을 새 viper 인스턴스에 처음부터 구성한다.
+// 우선순위는 환경변수 > 지정한 flag > 설정 파일 > 기본값 이다.
+//   - 기본값 : flag 의 기본값 (SetDefault)
+//   - 설정 파일 : 읽지 못하면 오류. configRequired 가 false 일 때 파일이 없는 경우만 무시한다.
+//   - 지정한 flag : 커맨드라인에 실제로 쓴 flag(Changed) 만 반영한다. 쓰지 않은 flag 의 기본값은 설정 파일을 덮지 않는다.
+//   - 환경변수 : 등록한 환경변수(custEnvs) 와 설정 키 이름의 대문자 환경변수(AutomaticEnv)
+func buildViper(fs *pflag.FlagSet, flags []*custFlag, envs []*custEnv, instanceID string, configRequired bool) (*viper.Viper, error) {
+	vp := viper.New()
 
 	// flag 에 config_path, config_name 이 우선
-	var configPath = pflag.CommandLine.Lookup("configPath").Value.String()
-	var configName = pflag.CommandLine.Lookup("configName").Value.String()
+	configPath := fs.Lookup("configPath").Value.String()
+	configName := fs.Lookup("configName").Value.String()
 
-	// setup viper
-	viper.AddConfigPath(configPath)
-	viper.SetConfigName(configName)
-	viper.AutomaticEnv()
+	vp.AddConfigPath(configPath)
+	vp.SetConfigName(configName)
+	vp.AutomaticEnv()
 
 	// read config file
-	if err = viper.ReadInConfig(); err != nil {
-		var ignoreFlag = false
-
-		if _, ok := err.(viper.ConfigFileNotFoundError); ok && v.configRequired == false {
-			// ConfigFileNotFoundError : config file 이 발견되지 않았지만, 필수사항이 아니라면 무시
-			ignoreFlag = true
-			err = nil
+	if err := vp.ReadInConfig(); err != nil {
+		var notFound viper.ConfigFileNotFoundError
+		// config file 이 발견되지 않았지만, 필수사항이 아니라면 무시
+		if !(errors.As(err, &notFound) && !configRequired) {
+			return nil, fmt.Errorf("fail to read config: %w", err)
 		}
+	}
 
-		if ignoreFlag == false {
-			return fmt.Errorf("fail to read config: %w", err)
+	// flags 항목을 수동으로 viper 에 등록 (flag 를 BindPFlag 하지 않는 이유는 지정하지 않은 flag 를 구분하기 위함)
+	// pflag 에 등록된 flag(공통 + 선택된 서브커맨드)만 대상
+	for _, item := range flags {
+		vp.SetDefault(item.confKey, item.flagDefault)
+
+		f := fs.Lookup(item.flagName)
+		if f == nil || !f.Changed {
+			continue
 		}
+		// AutomaticEnv 로 읽히는 환경변수가 있으면 flag 보다 환경변수가 우선한다.
+		if os.Getenv(strings.ToUpper(item.confKey)) != "" {
+			continue
+		}
+		vp.Set(item.confKey, f.Value.String())
 	}
 
 	// add app info
-	viper.Set("instance_id", v.instanceID)
-	// viper.Set("app_name", v.appName)
-	// viper.Set("app_version", v.appVersion)
-	// viper.Set("build_version", v.buildVersion)
+	vp.Set("instance_id", instanceID)
 
 	// app env info
 	// 값이 존재하는 환경변수만 설정 키로 덮어씀
-	for _, custEnvItem := range v.custEnvs {
+	for _, custEnvItem := range envs {
 		if envVal := os.Getenv(custEnvItem.envKey); len(envVal) > 0 {
-			viper.Set(custEnvItem.confKey, envVal)
+			vp.Set(custEnvItem.confKey, envVal)
 		}
 	}
 
-	return err
+	return vp, nil
+}
+
+// initViper : 환경변수 > 지정한 flag > 설정 파일 > 기본값 순으로 설정을 구성
+func (v *appSvc) initViper() error {
+	vp, err := buildViper(pflag.CommandLine, v.activeFlags(), v.custEnvs, v.instanceID, v.configRequired)
+	if err != nil {
+		return err
+	}
+	conf.Store(vp)
+
+	return nil
+}
+
+// ReloadConf : 설정 파일을 다시 읽어 설정 전체를 새로 구성한다. 실행 중에 설정 파일이 바뀌었을 때 쓴다.
+//   - 이전 값에 덧붙이지 않고 처음부터 구성하므로 파일에서 지운 항목은 사라진다.
+//   - 기동 때 지정한 flag 와 환경변수를 같은 우선순위로 다시 적용한다. (환경변수는 호출 시점의 값)
+//   - 읽기에 실패하면 오류를 반환하고 기존 설정을 그대로 둔다. 재로딩에서는 설정 파일이 없는 것도 실패이다.
+//   - 교체는 한 번에 일어나므로 GetConf* 를 부르는 다른 고루틴과 경합하지 않는다.
+//   - MergeConfig 로 병합한 내용은 유지되지 않는다. 필요하면 재로딩 뒤에 다시 병합한다.
+//   - 앱이 시작되기 전에는 오류를 반환한다.
+func ReloadConf() error {
+	reloadMu.Lock()
+	defer reloadMu.Unlock()
+
+	if app == nil {
+		return errors.New("apps: ReloadConf: app is not initialized")
+	}
+
+	vp, err := buildViper(pflag.CommandLine, app.activeFlags(), app.custEnvs, app.instanceID, true)
+	if err != nil {
+		return err
+	}
+	conf.Store(vp)
+
+	return nil
 }
 
 // UsageFlags : 등록된 사용자 정의 flag 의 도움말 문자열 생성 (usage 출력용)
@@ -329,13 +382,13 @@ func MergeConfig(confStr string) error {
 		return nil
 	}
 
-	return viper.MergeConfig(bytes.NewBuffer([]byte(confStr)))
+	return cfg().MergeConfig(bytes.NewBuffer([]byte(confStr)))
 }
 
 // GetConfStr : 문자열 설정값 조회 (키가 없거나 빈 문자열이면 defaultStr 반환)
 func GetConfStr(key, defaultStr string) string {
-	if viper.IsSet(key) == true {
-		str := viper.GetString(key)
+	if cfg().IsSet(key) == true {
+		str := cfg().GetString(key)
 		if len(str) == 0 {
 			return defaultStr
 		}
@@ -351,8 +404,8 @@ func GetConfStrVal(key string) string {
 
 // GetConfStrs : 문자열 슬라이스 설정값 조회 (키가 없거나 비어 있으면 defaultStrs 반환)
 func GetConfStrs(key string, defaultStrs []string) []string {
-	if viper.IsSet(key) == true {
-		strs := viper.GetStringSlice(key)
+	if cfg().IsSet(key) == true {
+		strs := cfg().GetStringSlice(key)
 		if len(strs) == 0 {
 			return defaultStrs
 		}
@@ -363,8 +416,8 @@ func GetConfStrs(key string, defaultStrs []string) []string {
 
 // GetConfStrsVal : 문자열 슬라이스 설정값 조회 (기본값 빈 슬라이스)
 func GetConfStrsVal(key string) []string {
-	if viper.IsSet(key) == true {
-		strs := viper.GetStringSlice(key)
+	if cfg().IsSet(key) == true {
+		strs := cfg().GetStringSlice(key)
 		if len(strs) == 0 {
 			return []string{}
 		}
@@ -375,9 +428,9 @@ func GetConfStrsVal(key string) []string {
 
 // GetConfInt : int 설정값 조회 (키가 없으면 defaultNum 반환)
 func GetConfInt(key string, defaultNum int) int {
-	if viper.IsSet(key) == true {
-		if strings.TrimSpace(viper.GetString(key)) != "" {
-			num := viper.GetInt(key)
+	if cfg().IsSet(key) == true {
+		if strings.TrimSpace(cfg().GetString(key)) != "" {
+			num := cfg().GetInt(key)
 			return num
 		}
 	}
@@ -391,9 +444,9 @@ func GetConfIntVal(key string) int {
 
 // GetConfInt64 : int64 설정값 조회 (키가 없으면 defaultNum 반환)
 func GetConfInt64(key string, defaultNum int64) int64 {
-	if viper.IsSet(key) == true {
-		if strings.TrimSpace(viper.GetString(key)) != "" {
-			num := viper.GetInt64(key)
+	if cfg().IsSet(key) == true {
+		if strings.TrimSpace(cfg().GetString(key)) != "" {
+			num := cfg().GetInt64(key)
 			return num
 		}
 	}
@@ -407,8 +460,8 @@ func GetConfInt64Val(key string) int64 {
 
 // GetConfBool : bool 설정값 조회 (키가 없으면 defaultBool 반환)
 func GetConfBool(key string, defaultBool bool) bool {
-	if viper.IsSet(key) == true {
-		return viper.GetBool(key)
+	if cfg().IsSet(key) == true {
+		return cfg().GetBool(key)
 	}
 	return defaultBool
 }
@@ -421,7 +474,7 @@ func GetConfBoolVal(key string) bool {
 // GetConfMaps : map 목록 형태(YAML 의 list of map 등)의 설정값 조회
 // 키가 없거나 slice 가 아니면 빈 슬라이스를 반환하며, 문자열 키를 가진 map 항목만 포함
 func GetConfMaps(key string) []map[string]any {
-	obj := viper.Get(key)
+	obj := cfg().Get(key)
 	/*
 		logger.Debug("app-api.rest-configs=[%v]", obj)
 		if obj != nil && reflect.ValueOf(obj).Type() == reflect.Slice {
@@ -467,7 +520,7 @@ func GetConfMaps(key string) []map[string]any {
 // GetConfMap : map 형태의 설정값 조회
 // 키가 없거나 map 이 아니면 빈 map 을 반환하며, 문자열 키만 포함
 func GetConfMap(key string) map[string]any {
-	obj := viper.Get(key)
+	obj := cfg().Get(key)
 	ret := map[string]any{}
 	if obj == nil {
 		return ret
