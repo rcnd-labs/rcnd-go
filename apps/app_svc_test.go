@@ -1303,3 +1303,33 @@ func TestNoLoggerCreatesNoLogDir(t *testing.T) {
 		t.Fatalf("logs dir must not be created (stat err = %v)", err)
 	}
 }
+
+// 같은 프로세스에서 CreateAndRun 을 여러 번 불러도 flag 중복 등록으로 패닉이 나지 않고,
+// 매번 그 호출의 인자와 flag 로 설정이 새로 정해진다.
+func TestCreateAndRunTwiceInOneProcess(t *testing.T) {
+	t.Setenv("APP_LOG_BASE_PATH", t.TempDir())
+
+	run := func(stage string) string {
+		t.Helper()
+		var got string
+		opts := []apps.AppOption{
+			apps.WithConfigRequired(false),
+			apps.WithArgs([]string{"--stage", stage}),
+		}
+		code, err := apps.CreateAndRun("apptest", func(context.Context) error {
+			got = apps.GetConfStr("stage", "")
+			return nil
+		}, opts...)
+		if code != 0 || err != nil {
+			t.Fatalf("CreateAndRun(%s) = %d, %v", stage, code, err)
+		}
+		return got
+	}
+
+	if got := run("first"); got != "first" {
+		t.Fatalf("첫 실행 stage = %q, want first", got)
+	}
+	if got := run("second"); got != "second" {
+		t.Fatalf("둘째 실행 stage = %q, want second", got)
+	}
+}
