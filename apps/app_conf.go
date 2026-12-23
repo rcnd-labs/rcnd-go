@@ -142,6 +142,12 @@ func (v *appSvc) initFlags() error {
 		return NewExitError(ExitCodeUsage, err)
 	}
 
+	// 호출마다 새 FlagSet 을 쓴다. 전역 pflag.CommandLine 에 계속 등록하면 같은 프로세스에서 다시 초기화할 때
+	// "flag redefined" 로 패닉이 난다. (테스트에서 CreateAndRun 을 여러 번 부르는 경우)
+	fs := pflag.NewFlagSet(os.Args[0], pflag.ExitOnError)
+	fs.Usage = func() { pflag.Usage() }
+	pflag.CommandLine = fs
+
 	for _, custFlag := range v.activeFlags() {
 		switch custFlag.flagType {
 		case FlagTypeString:
@@ -149,13 +155,13 @@ func (v *appSvc) initFlags() error {
 			if !ok {
 				return fmt.Errorf("apps: flag --%s default must be string, got %T", custFlag.flagName, custFlag.flagDefault)
 			}
-			pflag.String(custFlag.flagName, strDefVal, custFlag.flagDesc)
+			fs.String(custFlag.flagName, strDefVal, custFlag.flagDesc)
 		case FlagTypeBool:
 			boolDefVal, ok := custFlag.flagDefault.(bool)
 			if !ok {
 				return fmt.Errorf("apps: flag --%s default must be bool, got %T", custFlag.flagName, custFlag.flagDefault)
 			}
-			pflag.Bool(custFlag.flagName, boolDefVal, custFlag.flagDesc)
+			fs.Bool(custFlag.flagName, boolDefVal, custFlag.flagDesc)
 		default:
 			return fmt.Errorf("apps: flag --%s has unknown type %q", custFlag.flagName, custFlag.flagType)
 		}
@@ -164,12 +170,12 @@ func (v *appSvc) initFlags() error {
 	// 숨김 flag 는 pflag 의 기본 도움말(PrintDefaults)에서도 감춘다.
 	for _, custFlag := range v.activeFlags() {
 		if custFlag.hidden {
-			_ = pflag.CommandLine.MarkHidden(custFlag.flagName)
+			_ = fs.MarkHidden(custFlag.flagName)
 		}
 	}
 
 	// 표준 라이브러리 flag (go test 등에서 등록된 flag 포함) 를 pflag 에 통합
-	pflag.CommandLine.AddGoFlagSet(flag.CommandLine)
+	fs.AddGoFlagSet(flag.CommandLine)
 	if v.usage != nil {
 		pflag.Usage = v.usage
 	} else if len(v.commands) > 0 {
@@ -177,7 +183,7 @@ func (v *appSvc) initFlags() error {
 		pflag.Usage = v.commandUsage
 	}
 	// pflag.Parse() 는 os.Args 를 쓰므로 직접 파싱한다. (CommandLine 은 ExitOnError 이므로 알 수 없는 flag 는 종료 코드 2 로 끝난다)
-	_ = pflag.CommandLine.Parse(args)
+	_ = fs.Parse(args)
 
 	return nil
 }

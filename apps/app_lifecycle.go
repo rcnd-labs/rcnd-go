@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -183,16 +185,35 @@ func Destroy() {
 	}
 }
 
-// notifySignal : SIGINT, SIGTERM 을 받으면 h 를 호출한다. (첫 시그널만 처리한다)
+// sigTarget : 시그널을 받을 핸들러. 앱마다 하나이고, 첫 시그널만 처리한다.
+type sigTarget struct {
+	h    func(os.Signal)
+	once sync.Once
+}
+
+var (
+	sigCurrent   atomic.Pointer[sigTarget] // 지금 시그널을 받을 앱의 핸들러
+	sigStartOnce sync.Once                 // signal.Notify 와 수신 고루틴은 프로세스에서 한 번만 만든다.
+)
+
+// notifySignal : SIGINT, SIGTERM 을 받으면 h 를 호출한다. (h 마다 첫 시그널만 처리한다)
+//
+// 같은 프로세스에서 CreateAndRun 을 여러 번 불러도 수신 고루틴은 하나만 두고, 가장 나중에 등록한 h 만 호출한다.
 func notifySignal(h func(os.Signal)) {
-	sigs := make(chan os.Signal, 1)
+	sigCurrent.Store(&sigTarget{h: h})
 
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	sigStartOnce.Do(func() {
+		sigs := make(chan os.Signal, 1)
+		signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
 
-	go func() {
-		sig := <-sigs
-		h(sig)
-	}()
+		go func() {
+			for sig := range sigs {
+				if t := sigCurrent.Load(); t != nil {
+					t.once.Do(func() { t.h(sig) })
+				}
+			}
+		}()
+	})
 }
 
 // onSignal : 시그널 수신 처리. 취소를 먼저 전파하고 메인 흐름이 정리할 시간을 준다.
