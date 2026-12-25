@@ -34,13 +34,33 @@ func ExampleMapStore() {
 }
 
 func ExampleCacheStore() {
-	// 만료 시간(TTL)이 있는 캐시. 만료된 항목은 조회되지 않는다.
-	c := dss.NewCacheStore[string]()
-	v := "value"
-	c.Put("k", &v, time.Hour)
-	c.Put("old", &v, -time.Second) // 이미 만료된 항목
+	// 전체 크기 상한(바이트)과 항목별 유효기간을 함께 갖는 캐시. 값의 크기는 SizeOf 로 알려 준다.
+	c, _ := dss.NewCacheStore(dss.CacheStoreConfig[[]byte]{
+		MaxBytes:   1 << 20, // 1MiB. 항목 비용은 값 크기 + 키 길이 + 고정 비용(기본 64)
+		SizeOf:     func(b []byte) int64 { return int64(len(b)) },
+		DefaultTTL: time.Minute,
+	})
 
-	got := c.Get("k")
-	fmt.Println(*got, c.Get("old") == nil)
-	// Output: value true
+	load := func(key string) []byte { return []byte("value of " + key) } // 저장소에서 읽는 일
+
+	get := func(key string) []byte {
+		if v, ok := c.Get(key); ok {
+			return v
+		}
+		tok := c.Begin(key)       // 저장소를 읽기 전에 표를 받는다
+		v := load(key)            // 읽는 사이에 다른 요청이 갱신하고 Clear 할 수 있다
+		c.PutIfCurrent(tok, v, 0) // 그 사이 같은 키가 무효화되었다면 저장하지 않는다
+		return v
+	}
+
+	fmt.Println(string(get("a")), c.Len())
+	fmt.Println(string(get("a")), c.Stats().Hits)
+
+	c.Clear("a") // 쓰는 쪽은 커밋이 끝난 뒤에 Clear 한다
+	_, ok := c.Get("a")
+	fmt.Println(ok)
+	// Output:
+	// value of a 1
+	// value of a 1
+	// false
 }

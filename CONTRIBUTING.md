@@ -59,6 +59,31 @@ go work init ./rcnd-go ./<your-service>
 - workspace를 쓰지 않으려면 서비스 `go.mod`에 `replace github.com/rcnd-labs/rcnd-go => ../rcnd-go`을 둘 수도 있다. 이 줄은 커밋하지 않거나 배포 전에 지운다.
 - workspace 밖(CI 등)에서는 `go.mod`의 `require`에 적은 공개 버전으로 빌드된다.
 
+## 릴리스(태그)
+
+태그는 메인테이너가 `main`에서 단다. 1.0 이전이라 호환되지 않는 변경도 `v0.x`로 낸다.
+
+1. 릴리스에 넣을 PR을 모두 `main`에 병합한다. 태그를 단 뒤에는 PR을 새로 올려야 하므로 먼저 모은다.
+2. `README.md`의 설치 안내(`go get ...@vX.Y.Z`와 "현재 `vX.Y`대이다")를 새 버전으로 고친다. 마지막으로 병합하는 PR에 넣어도 된다.
+3. 최신 `main`에서 `GOWORK=off`로 확인한다.
+   ```bash
+   GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test -race -count=1 ./...
+   GOWORK=off go fix -diff ./... && GOWORK=off go mod tidy -diff    # 출력이 없어야 한다
+   ```
+4. 병합 커밋에 태그를 달고 push한다.
+   ```bash
+   git tag vX.Y.Z <병합 커밋>
+   git push origin vX.Y.Z
+   ```
+5. 빈 디렉터리에서 받아 빌드되는지 확인한다.
+   ```bash
+   GOWORK=off go get github.com/rcnd-labs/rcnd-go@vX.Y.Z && GOWORK=off go mod tidy && GOWORK=off go build ./...
+   ```
+6. 사용처에는 태그 버전과 바뀐 API, 설정을 알려 `go.mod`의 `require`를 올리게 한다.
+
+- **태그는 한 번 push하면 옮기거나 지우지 않는다.** Go 모듈 프록시가 처음 받은 내용을 계속 보관하므로, 잘못 낸 버전은 고치지 말고 다음 번호로 새로 낸다.
+- 태그를 달 때 `README.md`가 새 버전을 가리키지 않으면 2번으로 돌아간다.
+
 ## 참고
 
 - [Tutorial: Getting started with multi-module workspaces](https://go.dev/doc/tutorial/workspaces)
