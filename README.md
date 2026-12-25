@@ -19,7 +19,7 @@
 | `ctxs` | 앱 정보, 요청 ID, 컨텍스트 속성, 마감을 분리한 하위 컨텍스트 |
 | `logs` | `slog` 기반 콘솔·파일 로거. 컨텍스트의 요청 ID와 속성을 로그에 자동으로 붙이고 민감한 값을 마스킹. 테스트 도우미 `logs/logtest` |
 | `dbs` | `database/sql` 위의 `:name` 파라미터 바인딩, 구조체 매핑, SQL 빌더, 컨텍스트 트랜잭션, 쿼리 로그 |
-| `dss` | 데이터 구조: `LRUCacheStore`, `CacheStore`(TTL), `MapStore`(느슨한 형 변환) |
+| `dss` | 데이터 구조: `LRUCacheStore`(항목 수 상한), `CacheStore`(바이트 상한 + TTL), `MapStore`(느슨한 형 변환) |
 | `utils` | 문자열·날짜·형변환 유틸리티 |
 | `clocks` | 주입 가능한 시계. 실제 시계(`SystemClock`)와 테스트에서 시각을 직접 움직이는 `FakeClock` |
 
@@ -170,6 +170,9 @@ q, params, err := b.Build()
 
 ```go
 c := dss.NewLRUCacheStore[string](100)           // 항목 수 상한 LRU
+cs, _ := dss.NewCacheStore(dss.CacheStoreConfig[[]byte]{ // 바이트 상한 + TTL
+	MaxBytes: 64 << 20, SizeOf: func(b []byte) int64 { return int64(len(b)) }, DefaultTTL: time.Minute,
+})
 m := dss.NewMapStore(map[string]any{"port": " 8080 "})
 port, ok := m.GetInt("port", 80)                 // 8080, true
 
