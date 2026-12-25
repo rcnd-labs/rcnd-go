@@ -30,10 +30,10 @@
 모듈 경로는 `github.com/rcnd-labs/rcnd-go`이다.
 
 ```bash
-go get github.com/rcnd-labs/rcnd-go@v0.9.0
+go get github.com/rcnd-labs/rcnd-go@v0.12.2
 ```
 
-현재 `v0.9`대이다. 1.0 이전에는 API가 바뀔 수 있으므로 `@latest` 대신 버전을 고정해서 쓰고, 올릴 때는 변경 내용을 확인한다.
+현재 `v0.12`대이다. 1.0 이전에는 API가 바뀔 수 있으므로 `@latest` 대신 버전을 고정해서 쓰고, 올릴 때는 변경 내용을 확인한다.
 
 서비스 코드에서는 패키지 단위로 import한다.
 
