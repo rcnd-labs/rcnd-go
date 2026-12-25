@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/spf13/pflag"
+
+	"github.com/rcnd-labs/rcnd-go/logs"
 )
 
 // confFixture : 설정 파일 디렉터리와 flag 집합을 가진 테스트 구성
@@ -322,4 +324,82 @@ func TestReloadConfConcurrentReads(t *testing.T) {
 	}
 	close(stop)
 	wg.Wait()
+}
+
+func TestParseSize(t *testing.T) {
+	for in, want := range map[string]int64{
+		"": 0, "0": 0, "1048576": 1 << 20, "10b": 10, "512k": 512 << 10, "512KB": 512 << 10, "2KiB": 2 << 10,
+		"100MB": 100 << 20, " 100 mb ": 100 << 20, "1g": 1 << 30, "1GiB": 1 << 30, "3GB": 3 << 30,
+	} {
+		got, err := parseSize(in)
+		if err != nil || got != want {
+			t.Errorf("parseSize(%q) = %d, %v; want %d", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"abc", "-1", "-1MB", "1.5MB", "MB", "1TB", "9999999999GB"} {
+		if got, err := parseSize(in); err == nil {
+			t.Errorf("parseSize(%q) = %d, want error", in, got)
+		}
+	}
+}
+
+// 설정 파일에 정수(7)로 써도, 문자열 flag 로 받은 값("7")처럼 읽는다.
+func TestLogFileConfFromFileEnvAndDefaults(t *testing.T) {
+	f := newConfFixture(t)
+	f.writeConf(t, "log_rotate: Daily\nlog_max_files: 7\nlog_max_size: 100MB\n")
+	envs := []*custEnv{
+		{"log_rotate", "APP_LOG_ROTATE", ""},
+		{"log_max_files", "APP_LOG_MAX_FILES", ""},
+		{"log_max_size", "APP_LOG_MAX_SIZE", ""},
+	}
+	withApp(t, f, envs...)
+
+	c := GetBaseAppConf()
+	if c.LogRotate != logs.RotateDaily || c.LogMaxFiles != 7 || c.LogMaxSize != 100<<20 {
+		t.Fatalf("from file: %q %d %d", c.LogRotate, c.LogMaxFiles, c.LogMaxSize)
+	}
+
+	t.Setenv("APP_LOG_ROTATE", "hourly")
+	t.Setenv("APP_LOG_MAX_FILES", "3")
+	t.Setenv("APP_LOG_MAX_SIZE", "1GB")
+	if err := ReloadConf(); err != nil {
+		t.Fatal(err)
+	}
+	c = GetBaseAppConf()
+	if c.LogRotate != logs.RotateHourly || c.LogMaxFiles != 3 || c.LogMaxSize != 1<<30 {
+		t.Fatalf("env must win: %q %d %d", c.LogRotate, c.LogMaxFiles, c.LogMaxSize)
+	}
+
+	// 아무것도 지정하지 않으면 지금까지와 같다 : 분할 없음, 제한 없음
+	f2 := newConfFixture(t)
+	f2.writeConf(t, "stage: prod\n")
+	t.Setenv("APP_LOG_ROTATE", "")
+	t.Setenv("APP_LOG_MAX_FILES", "")
+	t.Setenv("APP_LOG_MAX_SIZE", "")
+	withApp(t, f2, envs...)
+	c = GetBaseAppConf()
+	if c.LogRotate != logs.RotateNone || c.LogMaxFiles != 0 || c.LogMaxSize != 0 {
+		t.Fatalf("defaults: %q %d %d", c.LogRotate, c.LogMaxFiles, c.LogMaxSize)
+	}
+}
+
+func TestParseLogFileConfRejectsBadValues(t *testing.T) {
+	for _, body := range []string{
+		"log_rotate: weekly\n",
+		"log_max_files: -1\n",
+		"log_max_files: many\n",
+		"log_max_size: abc\n",
+		"log_max_size: -5\n",
+	} {
+		f := newConfFixture(t)
+		f.writeConf(t, body)
+		withApp(t, f)
+		if _, _, _, err := parseLogFileConf(); err == nil {
+			t.Errorf("%q: want error", body)
+		}
+		// GetBaseAppConf 는 오류를 내지 않고 기본값을 돌려준다. (오류는 CreateAndRun 이 시작 단계에서 낸다)
+		if c := GetBaseAppConf(); c.LogMaxFiles != 0 || c.LogMaxSize != 0 || c.LogRotate != logs.RotateNone {
+			t.Errorf("%q: GetBaseAppConf = %q %d %d", body, c.LogRotate, c.LogMaxFiles, c.LogMaxSize)
+		}
+	}
 }

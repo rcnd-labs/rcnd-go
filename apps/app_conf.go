@@ -5,9 +5,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +18,8 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
+
+	"github.com/rcnd-labs/rcnd-go/logs"
 )
 
 // custFlag : 애플리케이션에서 등록한 사용자 정의 커맨드라인 flag 정보
@@ -48,8 +52,63 @@ type BaseAppConf struct {
 	LogBasePath string    `json:"log_base_path" yaml:"log_base_path"`
 	LogPrefix   string    `json:"log_prefix" yaml:"log_prefix"`
 
+	// 파일 로그 분할과 보관 (log_rotate, log_max_files, log_max_size). 모두 기본값이면 분할하지 않고 지우지 않는다.
+	LogRotate   logs.Rotation `json:"log_rotate" yaml:"log_rotate"`       // none(기본), daily, hourly
+	LogMaxFiles int           `json:"log_max_files" yaml:"log_max_files"` // 보관할 파일 개수 상한. 0 은 제한 없음
+	LogMaxSize  int64         `json:"log_max_size" yaml:"log_max_size"`   // 파일 하나의 최대 바이트. 0 은 제한 없음
+
 	// ShutdownTimeout : Finalizer 전체가 공유하는 마감 (shutdown_timeout)
 	ShutdownTimeout time.Duration `json:"shutdown_timeout" yaml:"shutdown_timeout"`
+}
+
+// parseLogFileConf : 파일 로그 분할과 보관 설정(log_rotate, log_max_files, log_max_size)을 해석한다.
+// 값이 없으면 분할하지 않고(none) 개수와 크기를 제한하지 않는다. 잘못된 값은 오류.
+func parseLogFileConf() (rotate logs.Rotation, maxFiles int, maxSize int64, err error) {
+	rotate, err = logs.ParseRotation(GetConfStr("log_rotate", ""))
+	if err != nil {
+		return logs.RotateNone, 0, 0, fmt.Errorf("apps: invalid log_rotate %q: want none, daily or hourly", GetConfStr("log_rotate", ""))
+	}
+
+	s := strings.TrimSpace(GetConfStr("log_max_files", "0"))
+	maxFiles, err = strconv.Atoi(s)
+	if err != nil || maxFiles < 0 {
+		return logs.RotateNone, 0, 0, fmt.Errorf("apps: invalid log_max_files %q: want an integer >= 0", s)
+	}
+
+	s = GetConfStr("log_max_size", "0")
+	maxSize, err = parseSize(s)
+	if err != nil {
+		return logs.RotateNone, 0, 0, fmt.Errorf("apps: invalid log_max_size %q: %w", s, err)
+	}
+	return rotate, maxFiles, maxSize, nil
+}
+
+// parseSize : "100MB", "512k", "1GiB", "1048576" 같은 크기를 바이트로 바꾼다. 정수만 받고 단위는 1024 배수이다.
+// 단위는 B, K, M, G(뒤에 B 또는 iB 가 붙어도 된다)이며 대소문자를 구분하지 않는다. 음수는 오류.
+func parseSize(s string) (int64, error) {
+	t := strings.ToLower(strings.TrimSpace(s))
+	if t == "" {
+		return 0, nil
+	}
+	mult := int64(1)
+	for _, u := range []struct {
+		suffix string
+		mult   int64
+	}{{"gib", 1 << 30}, {"mib", 1 << 20}, {"kib", 1 << 10}, {"gb", 1 << 30}, {"mb", 1 << 20}, {"kb", 1 << 10}, {"g", 1 << 30}, {"m", 1 << 20}, {"k", 1 << 10}, {"b", 1}} {
+		if before, ok := strings.CutSuffix(t, u.suffix); ok {
+			t = strings.TrimSpace(before)
+			mult = u.mult
+			break
+		}
+	}
+	n, err := strconv.ParseInt(t, 10, 64)
+	if err != nil || n < 0 {
+		return 0, errors.New("want a size like 100MB, 512KB or a byte count")
+	}
+	if n > math.MaxInt64/mult {
+		return 0, errors.New("too large")
+	}
+	return n * mult, nil
 }
 
 // GetBaseAppConf : viper 에 로드된 설정에서 공통 기본 설정을 읽어 반환 (값이 없으면 기본값 사용)
@@ -66,6 +125,11 @@ func GetBaseAppConf() *BaseAppConf {
 	ret.Verbose = GetConfBool("verbose", false)
 	ret.LogBasePath = GetConfStr("log_base_path", "")
 	ret.LogPrefix = GetConfStr("log_prefix", "")
+	if rot, files, size, err := parseLogFileConf(); err == nil {
+		ret.LogRotate, ret.LogMaxFiles, ret.LogMaxSize = rot, files, size
+	} else {
+		ret.LogRotate = logs.RotateNone // 잘못된 값은 CreateAndRun 이 시작 단계에서 오류로 중단한다
+	}
 	if d, err := parseShutdownTimeout(GetConfStr("shutdown_timeout", "")); err == nil {
 		ret.ShutdownTimeout = d
 	} else {

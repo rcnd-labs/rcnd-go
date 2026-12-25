@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -1331,5 +1332,92 @@ func TestCreateAndRunTwiceInOneProcess(t *testing.T) {
 	}
 	if got := run("second"); got != "second" {
 		t.Fatalf("둘째 실행 stage = %q, want second", got)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 파일 로그 분할과 보관 (log_rotate, log_max_files, log_max_size)
+// ---------------------------------------------------------------------------
+
+func logFileNames(t *testing.T, dir string) []string {
+	t.Helper()
+	es, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range es {
+		out = append(out, e.Name())
+	}
+	return out
+}
+
+func TestLogRotateFileNames(t *testing.T) {
+	for _, tc := range []struct {
+		args    []string
+		pattern string
+	}{
+		{nil, "t-????????.log"},                          // 기본 : 지금과 같은 이름
+		{[]string{"--logRotate=none"}, "t-????????.log"}, // 분할 안 함
+		{[]string{"--logRotate=daily"}, "t-????????.log"},
+		{[]string{"--logRotate=hourly"}, "t-????????-??.log"},
+	} {
+		dir := t.TempDir()
+		args := append([]string{"--logBasePath=" + dir, "--logPrefix=t", "--consoleLog=false"}, tc.args...)
+		requireExit(t, run(t, "loginit-default", args...), apps.ExitCodeOK)
+		files := logFileNames(t, dir)
+		if len(files) != 1 {
+			t.Fatalf("%v: files = %v", tc.args, files)
+		}
+		if ok, _ := filepath.Match(tc.pattern, files[0]); !ok {
+			t.Fatalf("%v: file %q does not match %q", tc.args, files[0], tc.pattern)
+		}
+	}
+}
+
+// 보관 개수를 넘으면 같은 prefix 의 오래된 파일만 지운다. 설정하지 않으면 아무것도 지우지 않는다.
+func TestLogMaxFilesRemovesOldFilesOfSamePrefixOnly(t *testing.T) {
+	setup := func() string {
+		dir := t.TempDir()
+		for _, n := range []string{"t-20200101.log", "t-20200102.log", "t-20200103.log", "t-api-20200101.log", "other-20200101.log", "t-20200101.log.gz"} {
+			if err := os.WriteFile(filepath.Join(dir, n), []byte("old\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+
+	dir := setup()
+	requireExit(t, run(t, "loginit-default", "--logBasePath="+dir, "--logPrefix=t", "--consoleLog=false"), apps.ExitCodeOK)
+	if got := logFileNames(t, dir); len(got) != 7 {
+		t.Fatalf("nothing may be deleted by default: %v", got)
+	}
+
+	dir = setup()
+	requireExit(t, run(t, "loginit-default", "--logBasePath="+dir, "--logPrefix=t", "--consoleLog=false", "--logMaxFiles=2"), apps.ExitCodeOK)
+	got := logFileNames(t, dir)
+	for _, gone := range []string{"t-20200101.log", "t-20200102.log"} {
+		if slices.Contains(got, gone) {
+			t.Fatalf("%s must be deleted: %v", gone, got)
+		}
+	}
+	for _, kept := range []string{"t-20200103.log", "t-api-20200101.log", "other-20200101.log", "t-20200101.log.gz"} {
+		if !slices.Contains(got, kept) {
+			t.Fatalf("%s must be kept: %v", kept, got)
+		}
+	}
+	if len(got) != 5 { // 위 네 개 + 오늘 파일
+		t.Fatalf("files = %v", got)
+	}
+}
+
+func TestLogFileSettingsInvalidValuesFailStart(t *testing.T) {
+	for _, arg := range []string{"--logRotate=weekly", "--logMaxFiles=-1", "--logMaxFiles=x", "--logMaxSize=abc", "--logMaxSize=-1"} {
+		dir := t.TempDir()
+		r := run(t, "loginit-default", "--logBasePath="+dir, "--consoleLog=false", arg)
+		requireExit(t, r, apps.ExitCodeFail)
+		if got := logFileNames(t, dir); len(got) != 0 {
+			t.Fatalf("%s: no file may be created: %v", arg, got)
+		}
 	}
 }

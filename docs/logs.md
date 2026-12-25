@@ -8,6 +8,7 @@
 
 ```go
 f, _ := logs.OpenFile("/tmp/myapp-logs", "myapp")  // <dir>/myapp-YYYYMMDD.log
+// 분할과 보관 : logs.OpenFile(dir, "myapp", logs.WithRotation(logs.RotateDaily), logs.WithMaxSize(100<<20), logs.WithMaxFiles(14))
 logs.Init(f, logs.WithConsoleFlag(false), logs.WithLevel(slog.LevelDebug)) // 콘솔 끄기, 레벨 지정, 파일 로그
 defer logs.Close()                                 // OpenFile 로 연 파일을 닫는다
 
@@ -47,8 +48,36 @@ apps.CreateAndRun("myapp", nil, apps.WithLoggerInitializer(func(c *apps.BaseAppC
 | `log_base_path` | `--logBasePath` | `APP_LOG_BASE_PATH` | 로그 파일 디렉터리. 기본값 `./logs`(실행 위치 기준). 비우면 파일 로그를 쓰지 않는다          |
 | `log_prefix`    | `--logPrefix`   | `APP_LOG_PREFIX`    | 파일 이름 접두어. 기본값은 앱 이름. 파일은 `<log_base_path>/<접두어>-YYYYMMDD.log` |
 | `verbose`       | `--verbose`     | `APP_VERBOSE`       | `true`이면 Debug, 아니면 Info 레벨                                    |
+| `log_rotate`    | `--logRotate`   | `APP_LOG_ROTATE`    | 파일을 나누는 주기. `none`(기본, 나누지 않음), `daily`, `hourly`                |
+| `log_max_files` | `--logMaxFiles` | `APP_LOG_MAX_FILES` | 보관할 파일 개수 상한(현재 파일 포함). 넘으면 오래된 파일부터 지운다. 기본 `0`은 제한 없음 |
+| `log_max_size`  | `--logMaxSize`  | `APP_LOG_MAX_SIZE`  | 파일 하나의 최대 크기. `100MB`, `512KB`, `1GB`나 바이트 수. 넘으면 다음 파일로 넘어간다. 기본 `0`은 제한 없음 |
 
 우선순위는 환경변수 > 지정한 flag > 설정 파일 > 기본값이다. 자세한 내용은 [conf.md](conf.md)를 본다.
+
+## 파일 로그 분할과 보관
+
+세 키를 지정하지 않으면 지금처럼 파일을 연 날짜의 파일 하나에 계속 이어 쓰고 아무것도 지우지 않는다. 요청마다 로그를 남기는 서버처럼 로그가 빨리 쌓이는 앱은 세 키를 함께 쓴다.
+
+```yaml
+# 설정 파일 예
+log_rotate: daily      # 날짜별
+log_max_size: 100MB    # 파일 하나가 100MB 를 넘기 전에 다음 파일로
+log_max_files: 14      # 최대 14개만 보관, 넘으면 오래된 파일부터 삭제
+```
+
+| 설정 | 파일 이름 |
+|---|---|
+| 기본, `daily` | `<접두어>-YYYYMMDD.log` |
+| `hourly` | `<접두어>-YYYYMMDD-HH.log` |
+| 크기로 나뉜 뒤 이어지는 파일 | 같은 기간 이름에 번호를 붙인다. `<접두어>-YYYYMMDD.1.log`, `.2.log`, ... (첫 파일은 번호 없음) |
+
+- **크기**: 쓰려는 줄이 파일을 상한 너머로 키우게 되면 그 줄부터 다음 파일에 쓴다. 한 줄을 둘로 나누지 않으므로 한 줄이 상한보다 크면 그 줄만 담은 파일은 상한을 넘는다.
+- **보관**: 파일을 열 때와 새 파일로 넘어갈 때 정리한다. 이름의 날짜, 시, 번호가 오래된 순으로 지우고, 지금 쓰는 파일은 지우지 않는다. 디스크 사용량은 대략 `log_max_files` x `log_max_size`를 넘지 않는다.
+- **삭제 범위**: 같은 접두어가 만든 `<접두어>-YYYYMMDD[-HH][.N].log` 파일만 지운다. 다른 접두어(`svc-api-...` 등)의 파일, `.gz` 같은 다른 확장자, 디렉터리는 건드리지 않는다. 같은 디렉터리를 쓰는 로그는 접두어를 다르게 둔다.
+- **재시작**: 같은 기간의 마지막 파일에 이어 쓰고, 그 파일이 이미 상한에 닿았으면 다음 번호로 시작한다.
+- **실패**: 새 파일을 열지 못하면(디스크 가득 참 등) 쓰던 파일에 계속 쓰고 다음 쓰기에서 다시 시도한다.
+- **잘못된 값**: `log_rotate`가 `none`, `daily`, `hourly`가 아니거나 개수와 크기가 음수이거나 해석할 수 없으면 앱이 시작 단계에서 오류로 끝난다.
+- 압축은 하지 않는다. `OpenFile`을 직접 쓰는 앱은 `logs.WithRotation`, `logs.WithMaxFiles`, `logs.WithMaxSize` 옵션을 쓴다.
 
 ## 콘솔 JSON 출력 (Cloud Run 등)
 

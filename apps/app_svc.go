@@ -408,6 +408,11 @@ func CreateAndRun(appName string, runner RunHandler, opts ...AppOption) (exitCod
 	}
 	baseAppConf.ShutdownTimeout = shutdownTimeout
 
+	// 파일 로그 분할과 보관 설정은 해석할 수 없으면 설정 오류로 시작을 중단한다.
+	if _, _, _, err = parseLogFileConf(); err != nil {
+		return exitCode, err
+	}
+
 	// 루트 컨텍스트 : 설정이 확정된 뒤 AppInfo 를 담는다. (취소 함수는 생성 단계에서 만든 것을 그대로 사용)
 	appID := baseAppConf.AppID
 	if appID == "" {
@@ -536,6 +541,9 @@ func (v *appSvc) applyHiddenFlags() error {
 //   - 콘솔 로그 : console_log (--consoleLog, APP_CONSOLE_LOG). false 이면 콘솔에 출력하지 않는다.
 //   - 파일 로그 : <log_base_path>/<log_prefix>-YYYYMMDD.log. log_base_path 의 기본값은 logs.DefaultBasePath(./logs)이고
 //     (--logBasePath, APP_LOG_BASE_PATH), 비워서 지정하면 파일은 쓰지 않는다. log_prefix(--logPrefix, APP_LOG_PREFIX)가 비면 앱 이름을 쓴다.
+//   - 분할과 보관 : log_rotate(none, daily, hourly), log_max_files(보관 개수 상한), log_max_size(파일 하나의 최대 크기, 예 100MB)
+//     (--logRotate, --logMaxFiles, --logMaxSize / APP_LOG_ROTATE, APP_LOG_MAX_FILES, APP_LOG_MAX_SIZE). 기본값이면 지금까지처럼 하나에 이어 쓰고 지우지 않는다.
+//     분할하면 파일 이름은 <log_prefix>-YYYYMMDD[-HH][.N].log 이고, 지우는 대상은 같은 log_prefix 의 파일뿐이다. (logs.OpenFile 참조)
 //   - 레벨 : verbose(--verbose, APP_VERBOSE) 이면 Debug, 아니면 Info.
 //   - opts : 위 설정 뒤에 적용되므로 덮어쓸 수 있다. (예 : logs.WithConsoleFlag(false), logs.WithLevel(slog.LevelDebug), logs.WithMaskCols)
 //   - 로그 파일은 모든 Finalizer 가 끝난 뒤 apps 가 닫는다. (Finalizer 안에서도 로그를 남길 수 있다. 직접 logs.Close 할 필요 없음)
@@ -551,7 +559,8 @@ func InitLogger(conf *BaseAppConf, opts ...logs.LoggerOption) error {
 		if prefix == "" && app != nil {
 			prefix = app.appName
 		}
-		w, err := logs.OpenFile(conf.LogBasePath, prefix)
+		w, err := logs.OpenFile(conf.LogBasePath, prefix,
+			logs.WithRotation(conf.LogRotate), logs.WithMaxFiles(conf.LogMaxFiles), logs.WithMaxSize(conf.LogMaxSize))
 		if err != nil {
 			return fmt.Errorf("apps: open log file: %w", err)
 		}
@@ -617,6 +626,9 @@ func createApp(appName string, runner RunHandler, opts ...AppOption) (*appSvc, e
 			{flagType: FlagTypeString, flagName: "configPath", flagDefault: "./config/", flagDesc: "config file path", confKey: "config_path"},
 			{flagType: FlagTypeString, flagName: "logPrefix", flagDefault: "", flagDesc: "log prefix", confKey: "log_prefix"},
 			{flagType: FlagTypeString, flagName: "logBasePath", flagDefault: logs.DefaultBasePath, flagDesc: "log base path", confKey: "log_base_path"},
+			{flagType: FlagTypeString, flagName: "logRotate", flagDefault: "none", flagDesc: "log file rotation: none, daily, hourly", confKey: "log_rotate"},
+			{flagType: FlagTypeString, flagName: "logMaxFiles", flagDefault: "0", flagDesc: "max log files to keep (0 = unlimited)", confKey: "log_max_files"},
+			{flagType: FlagTypeString, flagName: "logMaxSize", flagDefault: "0", flagDesc: "max size of a log file, e.g. 100MB (0 = unlimited)", confKey: "log_max_size"},
 			{flagType: FlagTypeString, flagName: "stage", flagDefault: "local", flagDesc: "runtime stage", confKey: "stage"},
 			{flagType: FlagTypeBool, flagName: "verbose", flagDefault: false, flagDesc: "verbose mode flag", confKey: "verbose"},
 			{flagType: FlagTypeString, flagName: "shutdownTimeout", flagDefault: DefaultShutdownTimeout.String(), flagDesc: "finalizers shutdown timeout (duration)", confKey: "shutdown_timeout"},
@@ -625,6 +637,9 @@ func createApp(appName string, runner RunHandler, opts ...AppOption) (*appSvc, e
 			{"console_log", "APP_CONSOLE_LOG", "use console log"},
 			{"log_prefix", "APP_LOG_PREFIX", "log prefix"},
 			{"log_base_path", "APP_LOG_BASE_PATH", "log base path"},
+			{"log_rotate", "APP_LOG_ROTATE", "log file rotation: none, daily, hourly"},
+			{"log_max_files", "APP_LOG_MAX_FILES", "max log files to keep (0 = unlimited)"},
+			{"log_max_size", "APP_LOG_MAX_SIZE", "max size of a log file, e.g. 100MB (0 = unlimited)"},
 			{"stage", "APP_STAGE", "runtime stage"},
 			{"verbose", "APP_VERBOSE", "verbose mode flag"},
 			{"shutdown_timeout", "APP_SHUTDOWN_TIMEOUT", "finalizers shutdown timeout (duration)"},
